@@ -3,7 +3,7 @@
 export const dynamic = 'force-dynamic';
 
 import { Suspense, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { AuthProvider, useAuth } from '@/lib/auth-context';
 import { supabase } from '@/lib/supabase';
 import { Zone, Skin, MediaType, calculateLockPrice } from '@/lib/pricing';
@@ -19,10 +19,13 @@ import { toast } from 'sonner';
 
 function PurchasePageContent() {
   const router = useRouter();
+  const params = useSearchParams();
+  const zone = params.get('zone');
+  const skin = params.get('skin');
   const { user, signOut } = useAuth();
   const [showAuthDialog, setShowAuthDialog] = useState(false);
-  const [selectedZone, setSelectedZone] = useState<Zone | null>(null);
-  const [selectedSkin, setSelectedSkin] = useState<Skin | null>(null);
+  const [selectedZone, setSelectedZone] = useState<Zone | null>(() => zone === 'Standard' || zone === 'Premium_Eiffel' || zone === 'Sky_Balloon' ? zone : null);
+  const [selectedSkin, setSelectedSkin] = useState<Skin | null>(() => skin === 'Iron' || skin === 'Gold' || skin === 'Diamond' || skin === 'Ruby' ? skin : null);
   const [contentText, setContentText] = useState('');
   const [authorName, setAuthorName] = useState('');
   const [visibility, setVisibility] = useState<'Private' | 'For_Sale'>('Private');
