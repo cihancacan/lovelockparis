@@ -1,887 +1,433 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { useRouter } from 'next/navigation';
-import { Button } from '@/components/ui/button';
-import { ArrowLeft, Loader2, Lock, Eye, Heart, Move, Smartphone } from 'lucide-react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { 
-  OrbitControls, 
-  Sky, 
-  Environment, 
-  Float, 
-  Text, 
-  Stars,
-  Instance, 
-  Instances
-} from '@react-three/drei';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import { Canvas, useFrame, useThree, ThreeEvent } from '@react-three/fiber';
+import { OrbitControls, Sky, Float, RoundedBox } from '@react-three/drei';
 import * as THREE from 'three';
-import { mergeBufferGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { ArrowLeft, Heart, Move, Lock, X, Search, Smartphone, RotateCcw, ArrowUp, ArrowDown, ChevronLeft, ChevronRight } from 'lucide-react';
 
-// --- GENERATE INITIALS ---
-const generateInitials = () => {
-  const firstNames = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 
-                     'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'];
-  const nameStyles = [
-    () => `${firstNames[Math.floor(Math.random() * firstNames.length)]}${firstNames[Math.floor(Math.random() * firstNames.length)]}`,
-    () => `${firstNames[Math.floor(Math.random() * firstNames.length)]}.${firstNames[Math.floor(Math.random() * firstNames.length)]}`,
-    () => `${firstNames[Math.floor(Math.random() * firstNames.length)]}&${firstNames[Math.floor(Math.random() * firstNames.length)]}`,
-    () => `#${Math.floor(Math.random() * 90) + 10}`,
-  ];
-  
-  const style = nameStyles[Math.floor(Math.random() * nameStyles.length)];
-  return style();
+type PublicLock = { id: number; zone: string; skin: string; status: string; story: string | null };
+type Mode = 'walk' | 'overview' | 'tour';
+type Motion = { x: number; z: number };
+const HALF = 77.5;
+const SPAN = 155 / 7;
+const METAL = '#34433e';
+const MATERIALS: Record<string,string> = { Iron: '#9b9c99', Gold: '#d5a243', Diamond: '#bbdeef', Ruby: '#b91945' };
+const rand = (n: number) => { const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return x - Math.floor(x); };
+const clamp = THREE.MathUtils.clamp;
+const pos = (l: PublicLock): [number,number,number] => {
+  const side = l.zone === 'Premium_Eiffel' ? -1 : rand(l.id * 11) < .5 ? -1 : 1;
+  return l.zone === 'Sky_Balloon'
+    ? [(rand(l.id * 17)-.5)*7.6, 3.7+rand(l.id*19)*2.4, -72+rand(l.id*23)*144]
+    : [side*5.15, .72+rand(l.id*13)*.65, -74+rand(l.id*23)*148];
 };
 
-// --- REALISTIC LOCK GEOMETRY ---
-const createLockGeometry = () => {
-  // Create lock body (main box)
-  const body = new THREE.BoxGeometry(0.15, 0.25, 0.06);
-  
-  // Create shackle (U-shape)
-  const shacklePoints = [
-    new THREE.Vector3(-0.08, 0.15, 0),
-    new THREE.Vector3(0, 0.2, 0),
-    new THREE.Vector3(0.08, 0.15, 0),
-  ];
-  
-  const shackleCurve = new THREE.CatmullRomCurve3(shacklePoints);
-  const shackle = new THREE.TubeGeometry(shackleCurve, 8, 0.015, 6, false);
-  
-  // Merge geometries using BufferGeometryUtils
-  const mergedGeometry = mergeBufferGeometries([body, shackle]);
-  
-  return mergedGeometry;
-};
-
-// --- REALISTIC PARIS BRIDGE (Pont des Arts) ---
-function ParisBridge() {
-  return (
-    <group>
-      {/* Bridge deck - Beige stone planks */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.1, 0]} receiveShadow>
-        <boxGeometry args={[11, 155, 0.2]} />
-        <meshStandardMaterial 
-          color="#D8C9B4"
-          roughness={0.85}
-          metalness={0.05}
-        />
-      </mesh>
-
-      {/* Stone side walls - 1.20m height */}
-      <mesh position={[-5.4, 0.6, 0]}>
-        <boxGeometry args={[0.4, 1.2, 155]} />
-        <meshStandardMaterial color="#C4B6A0" roughness={0.8} />
-      </mesh>
-      <mesh position={[5.4, 0.6, 0]}>
-        <boxGeometry args={[0.4, 1.2, 155]} />
-        <meshStandardMaterial color="#C4B6A0" roughness={0.8} />
-      </mesh>
-
-      {/* Parisian Railings - 1.50m height, green like lampposts */}
-      {/* Main vertical posts */}
-      <mesh position={[-5.2, 1.05, 0]}>
-        <boxGeometry args={[0.06, 1.5, 155]} />
-        <meshStandardMaterial color="#006B54" metalness={0.4} roughness={0.5} />
-      </mesh>
-      <mesh position={[5.2, 1.05, 0]}>
-        <boxGeometry args={[0.06, 1.5, 155]} />
-        <meshStandardMaterial color="#006B54" metalness={0.4} roughness={0.5} />
-      </mesh>
-
-      {/* Vertical bars (1.50m height from ground) */}
-      {Array.from({ length: 60 }).map((_, i) => {
-        const z = (i * 2.5) - 75;
-        return (
-          <group key={i}>
-            <mesh position={[-5.2, 1.5, z]}>
-              <cylinderGeometry args={[0.022, 0.022, 1.0]} />
-              <meshStandardMaterial color="#006B54" metalness={0.4} roughness={0.5} />
-            </mesh>
-            <mesh position={[5.2, 1.5, z]}>
-              <cylinderGeometry args={[0.022, 0.022, 1.0]} />
-              <meshStandardMaterial color="#006B54" metalness={0.4} roughness={0.5} />
-            </mesh>
-          </group>
-        );
-      })}
-
-      {/* Top cross beam */}
-      <mesh position={[-5.2, 1.8, 0]}>
-        <boxGeometry args={[0.09, 0.06, 155]} />
-        <meshStandardMaterial color="#006B54" metalness={0.4} roughness={0.5} />
-      </mesh>
-      <mesh position={[5.2, 1.8, 0]}>
-        <boxGeometry args={[0.09, 0.06, 155]} />
-        <meshStandardMaterial color="#006B54" metalness={0.4} roughness={0.5} />
-      </mesh>
-
-      {/* Middle cross beam */}
-      <mesh position={[-5.2, 1.2, 0]}>
-        <boxGeometry args={[0.09, 0.06, 155]} />
-        <meshStandardMaterial color="#006B54" metalness={0.4} roughness={0.5} />
-      </mesh>
-      <mesh position={[5.2, 1.2, 0]}>
-        <boxGeometry args={[0.09, 0.06, 155]} />
-        <meshStandardMaterial color="#006B54" metalness={0.4} roughness={0.5} />
-      </mesh>
-
-      {/* Bottom cross beam */}
-      <mesh position={[-5.2, 0.6, 0]}>
-        <boxGeometry args={[0.09, 0.06, 155]} />
-        <meshStandardMaterial color="#006B54" metalness={0.4} roughness={0.5} />
-      </mesh>
-      <mesh position={[5.2, 0.6, 0]}>
-        <boxGeometry args={[0.09, 0.06, 155]} />
-        <meshStandardMaterial color="#006B54" metalness={0.4} roughness={0.5} />
-      </mesh>
-
-      {/* Water */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -8, 0]}>
-        <planeGeometry args={[200, 200]} />
-        <meshStandardMaterial 
-          color="#1e40af"
-          metalness={0.9}
-          roughness={0.1}
-          transparent
-          opacity={0.85}
-        />
-      </mesh>
-    </group>
-  );
+function beam(a: THREE.Vector3,b: THREE.Vector3) {
+  const v=b.clone().sub(a);
+  return { position:a.clone().add(b).multiplyScalar(.5), quaternion:new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),v.clone().normalize()), length:v.length() };
 }
 
-// --- PARISIAN LAMPS ---
-function ParisianLamps() {
-  const lampPositions = useMemo(() => {
-    return Array.from({ length: 7 }).map((_, i) => ({
-      z: i * 24 - 72,
-    }));
-  }, []);
-
-  return (
-    <group>
-      {lampPositions.map((pos, i) => (
-        <group key={i}>
-          {/* Left lamp */}
-          <group position={[-4.5, 0, pos.z]}>
-            <mesh position={[0, 2.5, 0]}>
-              <cylinderGeometry args={[0.06, 0.08, 5]} />
-              <meshStandardMaterial color="#006B54" metalness={0.3} roughness={0.6} />
-            </mesh>
-            
-            <mesh position={[0, 5, 0]}>
-              <boxGeometry args={[0.35, 0.25, 0.35]} />
-              <meshStandardMaterial color="#006B54" metalness={0.3} roughness={0.6} />
-            </mesh>
-            
-            <mesh position={[0, 5.2, 0]}>
-              <sphereGeometry args={[0.18, 16, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
-              <meshStandardMaterial 
-                color="#FFE5B4"
-                emissive="#FFE5B4"
-                emissiveIntensity={0.8}
-                transparent
-                opacity={0.9}
-                roughness={0.1}
-              />
-            </mesh>
-            
-            <pointLight position={[0, 5.2, 0]} color="#FFE5B4" intensity={1.5} distance={15} />
-          </group>
-          
-          {/* Right lamp */}
-          <group position={[4.5, 0, pos.z]}>
-            <mesh position={[0, 2.5, 0]}>
-              <cylinderGeometry args={[0.06, 0.08, 5]} />
-              <meshStandardMaterial color="#006B54" metalness={0.3} roughness={0.6} />
-            </mesh>
-            
-            <mesh position={[0, 5, 0]}>
-              <boxGeometry args={[0.35, 0.25, 0.35]} />
-              <meshStandardMaterial color="#006B54" metalness={0.3} roughness={0.6} />
-            </mesh>
-            
-            <mesh position={[0, 5.2, 0]}>
-              <sphereGeometry args={[0.18, 16, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
-              <meshStandardMaterial 
-                color="#FFE5B4"
-                emissive="#FFE5B4"
-                emissiveIntensity={0.8}
-                transparent
-                opacity={0.9}
-                roughness={0.1}
-              />
-            </mesh>
-            
-            <pointLight position={[0, 5.2, 0]} color="#FFE5B4" intensity={1.5} distance={15} />
-          </group>
-        </group>
-      ))}
-    </group>
-  );
+function BridgeStructure() {
+  // Batches of repeated timber, riveted steel, rails and masonry, rather than thousands of separate draw calls.
+  const batches = useMemo(() => {
+    const rows: Record<string,{color:string; data: {position:THREE.Vector3; quaternion:THREE.Quaternion; scale:THREE.Vector3; color?:string}[]}> = {
+      timber:{color:'#947151',data:[]}, metal:{color:METAL,data:[]}, stone:{color:'#b3a390',data:[]}, trim:{color:'#4b4941',data:[]},
+    };
+    function box(kind:string,x:number,y:number,z:number,w:number,h:number,d:number,color?:string) {
+      rows[kind].data.push({position:new THREE.Vector3(x,y,z),quaternion:new THREE.Quaternion(),scale:new THREE.Vector3(w,h,d),color});
+    }
+    function strut(a:THREE.Vector3,b:THREE.Vector3,w:number,d=w) {
+      const v=beam(a,b);rows.metal.data.push({...v,scale:new THREE.Vector3(w,v.length,d)});
+    }
+    box('metal',0,-.35,0,10.8,.45,155);
+    for(let i=0;i<Math.ceil(155/.42);i++){
+      const z=-HALF+(i+.5)*.42;
+      if(z>HALF)break;
+      box('timber',0,-.035,z,10.8,.14,.407,['#957354','#a48361','#876748','#a17d58','#987652'][Math.floor(rand(i+2)*5)]);
+    }
+    for(const side of [-1,1]){
+      const x=side*5.35;
+      box('trim',x,1.49,0,.22,.12,155);
+      box('metal',x,.18,0,.09,.08,155);
+      for(let i=0;i<=70;i++){
+        const z=-HALF+i*155/70;
+        box('metal',x,.78,z,.09,1.48,.09);
+        if(i===70)continue;
+        const z2=-HALF+(i+1)*155/70;
+        strut(new THREE.Vector3(x,.22,z),new THREE.Vector3(x,1.4,z2),.045);
+        strut(new THREE.Vector3(x,1.4,z),new THREE.Vector3(x,.22,z2),.045);
+        for(let j=1;j<8;j++)box('metal',x,.8,z+(z2-z)*j/8,.016,1.15,.016);
+      }
+    }
+    for(let i=0;i<=7;i++){
+      const z=-HALF+i*SPAN;
+      box('stone',0,-4.4,z,12,7.7,3.2);
+      box('stone',0,-.85,z,12.6,.6,4.0);
+      box('stone',0,-6.6,z,13.1,.55,4.1);
+      for(let y=-6;y<-.9;y+=.55)box('trim',0,y,z,12.04,.025,3.23);
+    }
+    // Seven steel spans with curved ribs, vertical spandrels and cross bracing.
+    for(let i=0;i<7;i++){
+      const z0=-HALF+i*SPAN;
+      for(const x of [-4.8,-2.4,0,2.4,4.8]){
+        const arc=(t:number)=>new THREE.Vector3(x,-.85-3.5*Math.pow(2*t-1,2),z0+SPAN*t);
+        for(let j=0;j<20;j++){
+          const a=arc(j/20),b=arc((j+1)/20);strut(a,b,.18,.22);
+          if(j%2===0){
+            strut(a,new THREE.Vector3(x,-.49,a.z),.065);
+            strut(a,new THREE.Vector3(x,-.49,b.z),.045);
+          }
+        }
+      }
+    }
+    for(const side of [-1,1]){
+      box('stone',0,-1.5,side*81,20,3.2,8);
+      box('stone',0,-3,side*94,300,6,29);
+      box('trim',0,.05,side*82,300,.24,3);
+    }
+    return rows;
+  },[]);
+  return <group>{Object.entries(batches).map(([key,b])=><BoxBatch key={key} color={b.color} data={b.data} metal={key==='metal'||key==='trim'}/>)}</group>;
 }
 
-// --- EIFFEL TOWER ---
-function EiffelTower() {
-  return (
-    <group position={[0, -10, -120]} scale={[1.5, 1.5, 1.5]}>
-      <mesh position={[0, 0, 0]}>
-        <coneGeometry args={[30, 75, 4]} />
-        <meshStandardMaterial color="#374151" metalness={0.8} roughness={0.3} />
-      </mesh>
-      
-      <mesh position={[0, 40, 0]}>
-        <coneGeometry args={[12, 45, 4]} />
-        <meshStandardMaterial color="#4b5563" metalness={0.8} roughness={0.3} />
-      </mesh>
-      
-      <mesh position={[0, 70, 0]}>
-        <coneGeometry args={[5, 25, 4]} />
-        <meshStandardMaterial color="#6b7280" metalness={0.9} roughness={0.2} />
-      </mesh>
-      
-      <mesh position={[0, 90, 0]}>
-        <cylinderGeometry args={[0.6, 0.4, 20]} />
-        <meshStandardMaterial color="#9ca3af" metalness={1} roughness={0.1} />
-      </mesh>
-      
-      <pointLight position={[0, 105, 0]} color="#fbbf24" intensity={12} distance={300} />
-    </group>
-  );
-}
-
-// --- LOVE LOCKS (INCREASED COUNT) ---
-function LoveLocks({ onHover }: { onHover: (info: string | null) => void }) {
-  const count = 12000; // Increased for more visible locks
-  
-  const colors = useMemo(() => [
-    '#94a3b8',
-    '#fbbf24',
-    '#60a5fa',
-    '#dc2626'
-  ], []);
-  
-  const lockGeometry = useMemo(() => createLockGeometry(), []);
-  
-  const locksData = useMemo(() => {
-    return Array.from({ length: count }).map((_, i) => {
-      const side = i % 2 === 0 ? -4.8 : 4.8;
-      const z = (Math.random() * 150) - 75; // Full bridge length
-      const y = Math.random() * 1.0 + 0.6; // Adjusted for 1.5m railings
-      const rotationY = (i % 2 === 0 ? Math.PI / 2 : -Math.PI / 2) + (Math.random() - 0.5) * 0.4;
-      
-      // More distribution - some locks on lower parts
-      const heightMultiplier = Math.random();
-      const lockHeight = heightMultiplier > 0.7 ? 1.2 : 
-                        heightMultiplier > 0.4 ? 0.9 : 
-                        0.6;
-      
-      return {
-        position: [side + (Math.random() - 0.5) * 0.4, lockHeight, z] as [number, number, number],
-        rotation: [0, rotationY, 0] as [number, number, number],
-        color: colors[Math.floor(Math.random() * colors.length)],
-        scale: 0.7 + Math.random() * 0.4,
-        id: i + 1000,
-        initials: generateInitials()
-      };
+function BoxBatch({color,data,metal=false}:{color:string;data:{position:THREE.Vector3;quaternion:THREE.Quaternion;scale:THREE.Vector3;color?:string}[];metal?:boolean}){
+  const ref=useRef<THREE.InstancedMesh>(null);
+  useEffect(()=>{
+    if(!ref.current)return;
+    const matrix=new THREE.Matrix4();
+    data.forEach((v,i)=>{
+      matrix.compose(v.position,v.quaternion,v.scale);
+      ref.current!.setMatrixAt(i,matrix);
+      ref.current!.setColorAt(i,new THREE.Color(v.color||'#ffffff'));
     });
-  }, [colors, count]);
-
-  return (
-    <Instances geometry={lockGeometry} range={count}>
-      <meshStandardMaterial metalness={0.9} roughness={0.2} />
-      {locksData.map((lock, i) => (
-        <LockInstance 
-          key={i} 
-          {...lock}
-          onHover={onHover}
-        />
-      ))}
-    </Instances>
-  );
+    ref.current.instanceMatrix.needsUpdate=true;
+    if(ref.current.instanceColor)ref.current.instanceColor.needsUpdate=true;
+    ref.current.computeBoundingSphere();
+  },[data]);
+  return <instancedMesh ref={ref} args={[undefined,undefined,data.length]} receiveShadow castShadow>
+    <boxGeometry args={[1,1,1]}/><meshStandardMaterial color={data.some(d=>d.color)?'#ffffff':color} roughness={metal?.43:.84} metalness={metal?.65:.02}/>
+  </instancedMesh>;
 }
 
-function LockInstance({ position, rotation, color, scale, id, initials, onHover }: any) {
-  const ref = useRef<any>();
-  const [hovered, setHovered] = useState(false);
+function River(){
+  const ref=useRef<THREE.ShaderMaterial>(null);
+  const uniforms=useMemo(()=>({time:{value:0}}),[]);
+  useFrame((_,d)=>{if(ref.current)ref.current.uniforms.time.value+=Math.min(d,.05);});
+  return <mesh position={[0,-6.7,0]} rotation={[-Math.PI/2,0,0]}>
+    <planeGeometry args={[620,175,1,1]}/>
+    <shaderMaterial ref={ref} uniforms={uniforms} vertexShader={`
+      varying vec3 wp;
+      void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}
+    `} fragmentShader={`
+      uniform float time;varying vec3 wp;
+      void main(){
+        vec2 p=wp.xz;float waves=sin(p.x*1.7+p.y*.9+time*.9)*.5+sin(p.x*.83-p.y*2.8-time*1.1)*.25+sin(p.x*4.9+p.y*3.1+time*1.6)*.12;
+        float glint=pow(max(0.,sin(p.x*.32+p.y*1.4+waves*2.+time*.4)),18.);
+        float fresnel=pow(1.-abs(normalize(cameraPosition-wp).y),3.);
+        vec3 c=mix(vec3(.12,.22,.23),vec3(.46,.47,.45),fresnel)+waves*.025;
+        c+=vec3(.65,.36,.14)*glint*exp(-abs(p.y-12.)*.035)*.55;
+        gl_FragColor=vec4(c,1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `}/>
+  </mesh>;
+}
 
-  useFrame(() => {
-    if (ref.current) {
-      ref.current.scale.setScalar(hovered ? scale * 1.3 : scale);
+function City(){
+  const batches=useMemo(()=>{
+    const facade:any[]=[],roof:any[]=[],windows:any[]=[];
+    function box(arr:any[],x:number,y:number,z:number,w:number,h:number,d:number,color?:string){arr.push({position:new THREE.Vector3(x,y,z),quaternion:new THREE.Quaternion(),scale:new THREE.Vector3(w,h,d),color});}
+    for(const side of [-1,1]){
+      for(let i=0;i<22;i++){
+        const x=(i-10.5)*14.2,z=side*(103+rand(i*7+side)*8),h=14+rand(i*13+side)*8;
+        box(facade,x,h/2,z,13,h,13,['#d0bfa6','#c6b396','#d7c7ae'][i%3]);
+        box(roof,x,h+.9,z,13.3,1.8,13.3);
+        for(let level=0;level<Math.floor(h/3);level++){
+          box(facade,x,2.9+level*3,z-side*6.61,13,.18,.25);
+          for(let j=0;j<5;j++){
+            const wx=x-4.7+j*2.35,y=1.8+level*3;
+            box(windows,wx,y,z-side*6.53,.95,1.55,.08,rand(i*231+j*19+level*7)>.8?'#bd935a':'#404d53');
+          }
+        }
+      }
     }
-  });
-
-  return (
-    <Instance
-      ref={ref}
-      position={position}
-      rotation={rotation}
-      color={hovered ? '#ffffff' : color}
-      onPointerOver={(e: any) => {
-        e.stopPropagation();
-        setHovered(true);
-        onHover(`Lock #${id} • ${initials}`);
-        document.body.style.cursor = 'pointer';
-      }}
-      onPointerOut={() => {
-        setHovered(false);
-        onHover(null);
-        document.body.style.cursor = 'default';
-      }}
-      onClick={(e: any) => {
-        e.stopPropagation();
-        alert(`🔒 Lock #${id} • ${initials}\n\nThis lock represents the love story of ${initials}\n\nAdded: ${Math.floor(Math.random() * 12) + 1}/${Math.floor(Math.random() * 28) + 1}/202${Math.floor(Math.random() * 4)}`);
-      }}
-    />
-  );
-}
-
-// --- HEART BALLOONS WITH CLICKABLE LOCKS ---
-function HeartBalloons() {
-  const heartGeometry = useMemo(() => {
-    const shape = new THREE.Shape();
-    const x = 0, y = 0;
-    
-    shape.moveTo(x, y + 0.3);
-    shape.bezierCurveTo(x + 0.3, y + 0.3, x + 0.3, y, x, y - 0.3);
-    shape.bezierCurveTo(x - 0.3, y, x - 0.3, y + 0.3, x, y + 0.3);
-    
-    const extrudeSettings = {
-      depth: 0.1,
-      bevelEnabled: true,
-      bevelThickness: 0.05,
-      bevelSize: 0.05,
-      bevelSegments: 3
-    };
-    
-    return new THREE.ExtrudeGeometry(shape, extrudeSettings);
-  }, []);
-
-  const balloons = useMemo(() => {
-    return Array.from({ length: 25 }).map((_, i) => ({
-      id: 5000 + i,
-      position: [
-        (Math.random() - 0.5) * 14,
-        3 + Math.random() * 2,
-        (Math.random() - 0.5) * 80
-      ] as [number, number, number],
-      scale: 0.7 + Math.random() * 0.6,
-      rotation: [0, 0, Math.random() * Math.PI * 2] as [number, number, number],
-      initials: generateInitials(),
-      color: ['#FF3366', '#FF6699', '#FF0066', '#FF0033'][Math.floor(Math.random() * 4)]
-    }));
-  }, []);
-
-  return (
-    <group>
-      {balloons.map((balloon) => (
-        <Float 
-          key={balloon.id}
-          speed={0.5} 
-          rotationIntensity={0.6} 
-          floatIntensity={0.15}
-        >
-          <group position={balloon.position}>
-            <mesh 
-              geometry={heartGeometry} 
-              scale={balloon.scale}
-              rotation={balloon.rotation}
-            >
-              <meshStandardMaterial 
-                color={balloon.color}
-                emissive={balloon.color}
-                emissiveIntensity={0.7}
-                roughness={0.2}
-              />
-            </mesh>
-            
-            <mesh position={[0, -0.8, 0]}>
-              <cylinderGeometry args={[0.007, 0.007, 2]} />
-              <meshBasicMaterial color="white" transparent opacity={0.7} />
-            </mesh>
-            
-            {/* Clickable lock on balloon string */}
-            <mesh 
-              position={[0, -2.8, 0]} 
-              scale={0.35}
-              onClick={(e: any) => {
-                e.stopPropagation();
-                alert(`🎈 Balloon Lock #${balloon.id} • ${balloon.initials}\n\nThis balloon carries a love message from ${balloon.initials}\n\nReleased: ${Math.floor(Math.random() * 12) + 1}/${Math.floor(Math.random() * 28) + 1}/202${Math.floor(Math.random() * 4)}`);
-              }}
-              onPointerOver={(e: any) => {
-                e.stopPropagation();
-                document.body.style.cursor = 'pointer';
-              }}
-              onPointerOut={() => {
-                document.body.style.cursor = 'default';
-              }}
-            >
-              <boxGeometry args={[0.15, 0.2, 0.06]} />
-              <meshStandardMaterial color="#fbbf24" metalness={0.9} />
-            </mesh>
-          </group>
-        </Float>
-      ))}
+    return {facade,roof,windows};
+  },[]);
+  return <group>
+    <BoxBatch color="#d0bfa6" data={batches.facade}/>
+    <BoxBatch color="#5e6463" data={batches.roof}/>
+    <BoxBatch color="#465258" data={batches.windows}/>
+    {/* Stylised Institut de France, not a surveyed architectural model. */}
+    <group position={[0,0,-104]}>
+      <mesh position={[0,8,0]}><boxGeometry args={[32,16,15]}/><meshStandardMaterial color="#d5c4a6"/></mesh>
+      <mesh position={[0,17,0]}><cylinderGeometry args={[8.2,8.2,5,32]}/><meshStandardMaterial color="#b9a88f"/></mesh>
+      <mesh position={[0,19.5,0]}><sphereGeometry args={[8.2,32,20,0,Math.PI*2,0,Math.PI/2]}/><meshStandardMaterial color="#575d62" roughness={.58}/></mesh>
+      <mesh position={[0,29,0]}><cylinderGeometry args={[.5,1.4,2.5,16]}/><meshStandardMaterial color="#b9a88f"/></mesh>
+      {[-12,-8,-4,0,4,8,12].map(x=><mesh key={x} position={[x,7,8]}><cylinderGeometry args={[.65,.76,12,12]}/><meshStandardMaterial color="#e0d1b8"/></mesh>)}
     </group>
-  );
+    {/* Riverside trees and Parisian street lamps. */}
+    {[-1,1].flatMap(side=>Array.from({length:18},(_,i)=><group key={side+':'+i} position={[(i-8.5)*17,0,side*90]}>
+      <mesh position={[0,2.3,0]}><cylinderGeometry args={[.13,.27,4.6,7]}/><meshStandardMaterial color="#62513d"/></mesh>
+      <mesh position={[0,5,0]} scale={[1.1,1.25,1]}><icosahedronGeometry args={[2.8,1]}/><meshStandardMaterial color={i%2?'#586b42':'#66754a'}/></mesh>
+    </group>))}
+  </group>;
 }
 
-// --- SCENE LIGHTING ---
-function SceneLighting() {
-  return (
-    <>
-      <ambientLight intensity={0.7} />
-      <directionalLight
-        position={[10, 30, 10]}
-        intensity={1.2}
-        castShadow
-        shadow-mapSize-width={1024}
-        shadow-mapSize-height={1024}
-      />
-      <Sky 
-        distance={450000}
-        sunPosition={[0, 0.3, 1]}
-        inclination={0}
-        azimuth={0.1}
-        turbidity={5}
-        rayleigh={1.5}
-      />
-      <Stars radius={200} depth={50} count={2000} factor={4} fade />
-      <Environment preset="sunset" />
-    </>
-  );
+function Lamps(){
+  return <group>{[-1,1].flatMap(side=>Array.from({length:7},(_,i)=><group key={side+':'+i} position={[side*4.65,0,-66+i*22]}>
+    <mesh position={[0,.23,0]}><cylinderGeometry args={[.18,.24,.46,10]}/><meshStandardMaterial color={METAL}/></mesh>
+    <mesh position={[0,1.95,0]}><cylinderGeometry args={[.055,.095,3.5,10]}/><meshStandardMaterial color={METAL} metalness={.65}/></mesh>
+    <mesh position={[0,3.75,0]}><cylinderGeometry args={[.19,.27,.1,6]}/><meshStandardMaterial color={METAL}/></mesh>
+    <mesh position={[0,4,0]}><cylinderGeometry args={[.22,.16,.46,6]}/><meshStandardMaterial color="#ffd79a" emissive="#edaa56" emissiveIntensity={.75}/></mesh>
+    <mesh position={[0,4.3,0]}><coneGeometry args={[.29,.18,6]}/><meshStandardMaterial color={METAL}/></mesh>
+  </group>))}</group>;
 }
 
-// --- ENHANCED MOBILE NAVIGATION CONTROLS ---
-function MobileNavigationControls() {
-  const { camera, viewport } = useThree();
-  const touchStart = useRef({ x: 0, y: 0 });
-  const lastTouch = useRef({ x: 0, y: 0 });
-  const isTouching = useRef(false);
-  const velocity = useRef({ x: 0, z: 0 });
-  
-  useEffect(() => {
-    const handleTouchStart = (e: TouchEvent) => {
-      isTouching.current = true;
-      touchStart.current = {
-        x: e.touches[0].clientX,
-        y: e.touches[0].clientY
-      };
-      lastTouch.current = {
-        x: e.touches[0].clientX,
-        y: e.touches[0].clientY
-      };
-      velocity.current = { x: 0, z: 0 };
-    };
-    
-    const handleTouchMove = (e: TouchEvent) => {
-      if (!isTouching.current) return;
-      
-      e.preventDefault();
-      
-      const touchX = e.touches[0].clientX;
-      const touchY = e.touches[0].clientY;
-      
-      const deltaX = touchX - lastTouch.current.x;
-      const deltaY = touchY - lastTouch.current.y;
-      
-      // Calculate velocity for momentum
-      velocity.current = {
-        x: -deltaX * 0.02,
-        z: -deltaY * 0.02
-      };
-      
-      // Move camera with momentum
-      camera.position.x += velocity.current.x * (viewport.width / window.innerWidth);
-      camera.position.z += velocity.current.z * (viewport.height / window.innerHeight);
-      
-      // Allow full bridge exploration
-      camera.position.x = Math.max(-15, Math.min(15, camera.position.x));
-      camera.position.z = Math.max(-90, Math.min(90, camera.position.z));
-      
-      lastTouch.current = { x: touchX, y: touchY };
-    };
-    
-    const handleTouchEnd = () => {
-      isTouching.current = false;
-      // Apply momentum
-      const applyMomentum = () => {
-        if (!isTouching.current && (Math.abs(velocity.current.x) > 0.01 || Math.abs(velocity.current.z) > 0.01)) {
-          camera.position.x += velocity.current.x;
-          camera.position.z += velocity.current.z;
-          
-          camera.position.x = Math.max(-15, Math.min(15, camera.position.x));
-          camera.position.z = Math.max(-90, Math.min(90, camera.position.z));
-          
-          velocity.current.x *= 0.95;
-          velocity.current.z *= 0.95;
-          
-          requestAnimationFrame(applyMomentum);
-        }
-      };
-      requestAnimationFrame(applyMomentum);
-    };
-    
-    const handleWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      camera.position.y = Math.max(2, Math.min(20, camera.position.y - e.deltaY * 0.001));
-    };
-    
-    const canvas = document.querySelector('canvas');
-    if (canvas) {
-      canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
-      canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
-      canvas.addEventListener('touchend', handleTouchEnd);
-      canvas.addEventListener('wheel', handleWheel, { passive: false });
-    }
-    
-    return () => {
-      if (canvas) {
-        canvas.removeEventListener('touchstart', handleTouchStart);
-        canvas.removeEventListener('touchmove', handleTouchMove);
-        canvas.removeEventListener('touchend', handleTouchEnd);
-        canvas.removeEventListener('wheel', handleWheel);
+function Eiffel(){
+  // Landmark silhouette in the distance, not a survey-accurate city model.
+  const bars=useMemo(()=>{
+    const rows:any[]=[];
+    const add=(a:THREE.Vector3,b:THREE.Vector3,w:number)=>{const t=beam(a,b);rows.push({...t,scale:new THREE.Vector3(w,t.length,w)});};
+    const sections=[{y:0,r:25},{y:32,r:15},{y:58,r:8},{y:100,r:3},{y:132,r:1.2}];
+    for(let s=0;s<sections.length-1;s++){
+      const a=sections[s],b=sections[s+1];
+      const corner=(v:{y:number;r:number},i:number)=>new THREE.Vector3((i===0||i===3?-1:1)*v.r,v.y,(i<2?-1:1)*v.r);
+      for(let i=0;i<4;i++){
+        add(corner(a,i),corner(b,i),s===0?1.2:.5);
+        add(corner(a,i),corner(b,(i+1)%4),.32);
+        add(corner(b,i),corner(b,(i+1)%4),.65);
       }
-    };
-  }, [camera, viewport]);
-  
-  return null;
+    }
+    add(new THREE.Vector3(0,132,0),new THREE.Vector3(0,146,0),.6);
+    return rows;
+  },[]);
+  return <group position={[-420,-.2,18]} scale={1.55}><BoxBatch color="#645747" data={bars} metal/></group>;
 }
 
-// --- ENHANCED DESKTOP NAVIGATION CONTROLS ---
-function DesktopNavigationControls() {
-  const keys = useRef<Record<string, boolean>>({});
-  const mouseDown = useRef(false);
-  const lastMouse = useRef({ x: 0, y: 0 });
-  
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      keys.current[e.key.toLowerCase()] = true;
+function LockShape({color,scale=1}:{color:string;scale?:number}){
+  return <group scale={scale}>
+    <RoundedBox args={[.25,.27,.105]} radius={.025} smoothness={2}>
+      <meshStandardMaterial color={color} metalness={.65} roughness={.32}/>
+    </RoundedBox>
+    <mesh position={[0,.17,0]}><torusGeometry args={[.09,.017,6,16,Math.PI]}/><meshStandardMaterial color="#c5c4ba" metalness={.75} roughness={.25}/></mesh>
+    {[-.09,.09].map(x=><mesh key={x} position={[x,.12,0]}><cylinderGeometry args={[.017,.017,.11,6]}/><meshStandardMaterial color="#c5c4ba" metalness={.75} roughness={.25}/></mesh>)}
+    <mesh position={[0,-.035,.055]}><circleGeometry args={[.017,12]}/><meshStandardMaterial color="#504432"/></mesh>
+  </group>;
+}
+
+function DecorativeLocks(){
+  const items=useMemo(()=>Array.from({length:1800},(_,i)=>{
+    const x=(i%2?-1:1)*5.19;
+    return {position:new THREE.Vector3(x,.36+rand(i*31)*.87,-75+rand(i*13)*150),
+      quaternion:new THREE.Quaternion().setFromEuler(new THREE.Euler(0,x>0?-Math.PI/2:Math.PI/2,(rand(i*7)-.5)*.26)),
+      scale:new THREE.Vector3(.16+rand(i)*.06,.18,.075),
+      color:['#877d6c','#aa9062','#8f9693','#a58465','#b1a695'][Math.floor(rand(i*11)*5)]};
+  }),[]);
+  return <group><BoxBatch color="#aa9062" data={items} metal/></group>;
+}
+
+function Balloon({color,position,onClick}:{color:string;position:[number,number,number];onClick?:()=>void}){
+  const heart=useMemo(()=>{
+    const s=new THREE.Shape();s.moveTo(0,-.38);s.bezierCurveTo(-.95,.21,-.5,.78,0,.39);s.bezierCurveTo(.5,.78,.95,.21,0,-.38);
+    const g=new THREE.ExtrudeGeometry(s,{depth:.16,bevelEnabled:true,bevelSize:.1,bevelThickness:.1,bevelSegments:3,curveSegments:14});g.center();return g;
+  },[]);
+  useEffect(()=>()=>heart.dispose(),[heart]);
+  return <group position={position}><Float speed={.8} rotationIntensity={.15} floatIntensity={.25}>
+    <group onClick={onClick?(e:ThreeEvent<MouseEvent>)=>{e.stopPropagation();onClick();}:undefined}>
+      <mesh geometry={heart}><meshStandardMaterial color={color} metalness={.28} roughness={.22}/></mesh>
+      <mesh position={[0,-.94,0]}><cylinderGeometry args={[.008,.008,1.18,5]}/><meshBasicMaterial color="#9b8879"/></mesh>
+      <group position={[0,-1.6,0]}><LockShape color="#d5a243" scale={1.4}/></group>
+    </group>
+  </Float></group>;
+}
+
+function OwnedLocks({locks,onSelect}:{locks:PublicLock[];onSelect:(l:PublicLock)=>void}){
+  return <group>{locks.map(l=>{
+    const p=pos(l);
+    return l.zone==='Sky_Balloon'
+      ? <Balloon key={l.id} color="#ad1744" position={p} onClick={()=>onSelect(l)}/>
+      : <group key={l.id} position={p} rotation={[0,p[0]>0?-Math.PI/2:Math.PI/2,0]} onClick={e=>{e.stopPropagation();onSelect(l);}}>
+        <LockShape color={MATERIALS[l.skin]||MATERIALS.Iron} scale={1.2}/>
+      </group>;
+  })}</group>;
+}
+
+function Navigation({mode,motion,focus,reset,onTourEnd}:{mode:Mode;motion:React.MutableRefObject<Motion>;focus:PublicLock|null;reset:number;onTourEnd:()=>void}){
+  const {camera,gl}=useThree();
+  const orbit=useRef<any>(null);
+  const keys=useRef(new Set<string>());
+  const started=useRef(0);
+  const prevMode=useRef<Mode>('walk');
+  useEffect(()=>{
+    const down=(e:KeyboardEvent)=>{
+      if((e.target as HTMLElement)?.matches('input,textarea,button'))return;
+      const k=e.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright','w','a','s','d','z','q'].includes(k)){e.preventDefault();keys.current.add(k);}
     };
-    
-    const handleKeyUp = (e: KeyboardEvent) => {
-      keys.current[e.key.toLowerCase()] = false;
-    };
-    
-    const handleMouseDown = (e: MouseEvent) => {
-      if (e.button === 2) { // Right click
-        mouseDown.current = true;
-        lastMouse.current = { x: e.clientX, y: e.clientY };
+    const up=(e:KeyboardEvent)=>keys.current.delete(e.key.toLowerCase());
+    const blur=()=>{keys.current.clear();motion.current={x:0,z:0};};
+    window.addEventListener('keydown',down);window.addEventListener('keyup',up);window.addEventListener('blur',blur);
+    return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up);window.removeEventListener('blur',blur);};
+  },[motion]);
+  useEffect(()=>{
+    if(!orbit.current)return;
+    if(mode==='tour'){started.current=0;return;}
+    if(mode==='overview'){camera.position.set(45,34,88);orbit.current.target.set(0,0,0);}
+    else {camera.position.set(0,2.25,67);orbit.current.target.set(0,1.6,50);}
+    orbit.current.update();
+    prevMode.current=mode;
+  },[mode,reset,camera]);
+  useEffect(()=>{
+    if(!focus||!orbit.current)return;
+    const [x,y,z]=pos(focus);
+    camera.position.set(clamp(x*.40,-3.4,3.4),Math.max(2.15,y+.3),clamp(z+3,-74,74));
+    orbit.current.target.set(x,y,z);orbit.current.update();
+  },[focus,camera]);
+  useFrame((_,delta)=>{
+    const c=orbit.current;if(!c)return;
+    if(mode==='tour'){
+      started.current+=Math.min(delta,.05);
+      const t=Math.min(1,started.current/42),z=70-140*t;
+      camera.position.set(Math.sin(t*Math.PI*2)*2,2.25,z);
+      c.target.set(Math.sin(t*Math.PI*2+.4)*2,1.65,z-12);camera.lookAt(c.target);
+      if(t>=1){started.current=0;onTourEnd();}
+      return;
+    }
+    if(mode==='walk'){
+      const k=keys.current;const dx=motion.current.x+(k.has('arrowright')||k.has('d')?1:0)-(k.has('arrowleft')||k.has('a')||k.has('q')?1:0);
+      const dz=motion.current.z+(k.has('arrowdown')||k.has('s')?1:0)-(k.has('arrowup')||k.has('w')||k.has('z')?1:0);
+      if(dx||dz){
+        const d=Math.min(delta,.05)*5;
+        const nx=clamp(camera.position.x+dx*d,-4.7,4.7),nz=clamp(camera.position.z+dz*d,-76,76);
+        c.target.x+=nx-camera.position.x;c.target.z+=nz-camera.position.z;
+        camera.position.x=nx;camera.position.z=nz;
       }
-    };
-    
-    const handleMouseMove = (e: MouseEvent) => {
-      if (mouseDown.current) {
-        const deltaX = e.clientX - lastMouse.current.x;
-        const deltaY = e.clientY - lastMouse.current.y;
-        
-        // Update camera position for right-click drag
-        const camera = (window as any).cameraRef;
-        if (camera) {
-          camera.position.x -= deltaX * 0.01;
-          camera.position.z -= deltaY * 0.01;
-          
-          camera.position.x = Math.max(-15, Math.min(15, camera.position.x));
-          camera.position.z = Math.max(-90, Math.min(90, camera.position.z));
-        }
-        
-        lastMouse.current = { x: e.clientX, y: e.clientY };
-      }
-    };
-    
-    const handleMouseUp = () => {
-      mouseDown.current = false;
-    };
-    
-    const handleContextMenu = (e: Event) => {
-      e.preventDefault();
-    };
-    
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
-    window.addEventListener('mousedown', handleMouseDown);
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-    window.addEventListener('contextmenu', handleContextMenu);
-    
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
-      window.removeEventListener('mousedown', handleMouseDown);
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-      window.removeEventListener('contextmenu', handleContextMenu);
-    };
-  }, []);
-  
-  useFrame((state, delta) => {
-    const moveSpeed = 15 * delta;
-    const camera = state.camera;
-    
-    // Store camera reference for mouse controls
-    (window as any).cameraRef = camera;
-    
-    // Arrow key movement
-    if (keys.current['arrowup'] || keys.current['w']) {
-      camera.position.z -= moveSpeed;
+      camera.position.y=clamp(camera.position.y,1.5,6);
+      camera.position.x=clamp(camera.position.x,-4.9,4.9);camera.position.z=clamp(camera.position.z,-77,77);
     }
-    if (keys.current['arrowdown'] || keys.current['s']) {
-      camera.position.z += moveSpeed;
-    }
-    if (keys.current['arrowleft'] || keys.current['a']) {
-      camera.position.x -= moveSpeed;
-    }
-    if (keys.current['arrowright'] || keys.current['d']) {
-      camera.position.x += moveSpeed;
-    }
-    
-    // Q/E for up/down
-    if (keys.current['q'] || keys.current['pageup']) {
-      camera.position.y = Math.max(2, camera.position.y - moveSpeed);
-    }
-    if (keys.current['e'] || keys.current['pagedown']) {
-      camera.position.y = Math.min(20, camera.position.y + moveSpeed);
-    }
-    
-    // Allow full bridge exploration
-    camera.position.x = Math.max(-15, Math.min(15, camera.position.x));
-    camera.position.z = Math.max(-90, Math.min(90, camera.position.z));
+    c.update();
   });
-
-  return null;
+  return <OrbitControls ref={orbit} makeDefault enableDamping dampingFactor={.09} enabled={mode!=='tour'} enablePan={mode==='overview'} minDistance={mode==='walk'?1.5:15} maxDistance={mode==='walk'?20:170} minPolarAngle={.25} maxPolarAngle={Math.PI*.54} rotateSpeed={.45} zoomSpeed={.55}/>;
 }
 
-// --- RESPONSIVE DETECTION ---
-function useResponsive() {
-  const [isMobile, setIsMobile] = useState(false);
-  
-  useEffect(() => {
-    const checkMobile = () => {
-      setIsMobile(window.innerWidth <= 768);
-    };
-    
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-    
-    return () => window.removeEventListener('resize', checkMobile);
-  }, []);
-  
-  return isMobile;
+class SceneBoundary extends React.Component<{children:React.ReactNode;fallback:React.ReactNode},{failed:boolean}>{
+  state={failed:false};
+  static getDerivedStateFromError(){return{failed:true};}
+  render(){return this.state.failed?this.props.fallback:this.props.children;}
 }
 
-// --- MAIN COMPONENT ---
-export default function BridgeScene() {
-  const router = useRouter();
-  const [hoverInfo, setHoverInfo] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
-  const [currentLocks] = useState(347293);
-  const [totalGoal] = useState(1000000);
-  const [showMobileControls, setShowMobileControls] = useState(false);
-  const [navigationMode, setNavigationMode] = useState<'explore' | 'flyover'>('explore');
-  const isMobile = useResponsive();
-
-  useEffect(() => {
-    setMounted(true);
-    if (isMobile) {
-      setShowMobileControls(true);
-      const timer = setTimeout(() => setShowMobileControls(false), 7000);
-      return () => clearTimeout(timer);
+export default function BridgePage(){
+  const router=useRouter(),params=useParams();
+  const locale=typeof params?.locale==='string'?params.locale:'en';
+  const fr=locale==='fr';
+  const tr=(f:string,e:string)=>fr?f:e;
+  const route=(p:string)=>'/'+locale+p;
+  const [locks,setLocks]=useState<PublicLock[]>([]);
+  const [status,setStatus]=useState<'loading'|'ready'|'error'>('loading');
+  const [limited,setLimited]=useState(false);
+  const [selected,setSelected]=useState<PublicLock|null>(null);
+  const [focus,setFocus]=useState<PublicLock|null>(null);
+  const [mode,setMode]=useState<Mode>('walk');
+  const [reset,setReset]=useState(0);
+  const [query,setQuery]=useState('');
+  const [searchError,setSearchError]=useState('');
+  const [demo,setDemo]=useState(true);
+  const [mobile,setMobile]=useState(false);
+  const motion=useRef<Motion>({x:0,z:0});
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch('/api/bridge-locks',{signal:controller.signal,cache:'no-store'})
+      .then(r=>{if(!r.ok)throw Error('unavailable');return r.json();})
+      .then(d=>{setLocks(Array.isArray(d.locks)?d.locks:[]);setLimited(Boolean(d.limited));setStatus('ready');})
+      .catch(e=>{if(e.name!=='AbortError')setStatus('error');});
+    const update=()=>setMobile(window.innerWidth<768);update();window.addEventListener('resize',update);
+    return()=>{controller.abort();window.removeEventListener('resize',update);};
+  },[]);
+  const jump=async(e:React.FormEvent)=>{
+    e.preventDefault();setSearchError('');
+    const id=Number(query.replace(/^#/,'').trim());
+    if(!Number.isInteger(id)||id<1||id>1000000){setSearchError(tr('Numéro de 1 à 1 000 000','Enter a number from 1 to 1,000,000'));return;}
+    let found=locks.find(l=>l.id===id);
+    if(!found){
+      try{
+        const r=await fetch('/api/bridge-locks?id='+id,{cache:'no-store'});
+        if(!r.ok)throw Error();
+        const d=await r.json();found=d.locks?.[0];
+      }catch{setSearchError(tr('Recherche indisponible','Search unavailable'));return;}
     }
-  }, [isMobile]);
-
-  const progressPercentage = (currentLocks / totalGoal) * 100;
-
-  const handleFlyover = () => {
-    setNavigationMode('flyover');
-    // This would trigger an automatic camera tour
-    // For now, we just show a message
-    alert("Flyover mode activated! Camera will now take you on a tour of the entire bridge.\n\nOn desktop: Right-click + drag to look around\nScroll to zoom in/out");
+    if(!found){setSearchError(tr('Aucun cadenas acheté visible pour ce numéro.','No purchased lock visible for this number.'));return;}
+    const lock=found;
+    setLocks(prev=>prev.some(l=>l.id===lock.id)?prev:[lock,...prev]);setMode('walk');setFocus(lock);setSelected(lock);
   };
-
-  return (
-    <div className="h-screen w-full bg-gradient-to-b from-slate-950 to-blue-950 relative overflow-hidden">
-      
-      <div className="absolute top-4 left-4 z-50 flex gap-2 flex-wrap">
-        <Button variant="outline" onClick={() => router.back()} className="bg-white/90 text-black hover:bg-white">
-          <ArrowLeft className="mr-2 h-4 w-4" /> Back
-        </Button>
-        <Button variant="outline" className="bg-white/90 text-black hover:bg-white">
-          <Heart className="mr-2 h-4 w-4 text-[#dc2626]" />
-          Add Your Lock
-        </Button>
-        {!isMobile && (
-          <Button 
-            variant="outline" 
-            onClick={handleFlyover}
-            className="bg-white/90 text-black hover:bg-white"
-          >
-            <Move className="mr-2 h-4 w-4" />
-            Bridge Tour
-          </Button>
-        )}
+  const selectMode=(m:Mode)=>{setFocus(null);setMode(m);setReset(v=>v+1);};
+  const control=(x:number,z:number)=>({
+    onPointerDown:(e:React.PointerEvent<HTMLButtonElement>)=>{e.currentTarget.setPointerCapture(e.pointerId);motion.current={x,z};},
+    onPointerUp:()=>{motion.current={x:0,z:0};},
+    onPointerCancel:()=>{motion.current={x:0,z:0};},
+    onLostPointerCapture:()=>{motion.current={x:0,z:0};},
+  });
+  const pill='rounded-full border border-white/15 bg-[#171817]/90 px-3 py-2 text-xs font-medium text-white hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300';
+  const fallback=<div className="flex h-full items-center justify-center bg-[#22241f] p-8 text-center text-white"><div><p className="text-lg">{tr('La 3D est indisponible sur cet appareil.','3D is unavailable on this device.')}</p><button className={pill+' mt-4'} onClick={()=>router.push(route('/purchase'))}>{tr('Créer un cadenas','Create a lock')}</button></div></div>;
+  return <main className="relative h-[100dvh] min-h-[480px] w-full overflow-hidden bg-[#262a27] text-white">
+    <SceneBoundary fallback={fallback}>
+      <Canvas shadows={!mobile} dpr={[1,mobile?1.25:1.6]} camera={{position:[0,2.25,67],fov:mobile?64:58,near:.08,far:1000}} gl={{antialias:true,powerPreference:'high-performance'}} style={{touchAction:'none'}} fallback={fallback}
+        onCreated={({gl})=>{gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.12;gl.outputColorSpace=THREE.SRGBColorSpace;}}>
+        <color attach="background" args={['#cabaaa']}/>
+        <fog attach="fog" args={['#cbbca9',125,780]}/>
+        <Sky distance={450000} sunPosition={[-110,22,35]} turbidity={5.8} rayleigh={1.6} mieCoefficient={.004} mieDirectionalG={.82}/>
+        <hemisphereLight args={['#e5e6e4','#7c6853',1.6]}/>
+        <directionalLight position={[-65,43,25]} color="#ffcf98" intensity={2.5} castShadow={!mobile} shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-camera-left={-45} shadow-camera-right={45} shadow-camera-top={85} shadow-camera-bottom={-85} shadow-bias={-.0002}/>
+        <directionalLight position={[40,22,-70]} intensity={.5} color="#b5cbdc"/>
+        <River/><City/><Eiffel/><BridgeStructure/><Lamps/>
+        {demo&&<><DecorativeLocks/>{Array.from({length:16},(_,i)=><Balloon key={i} color={i%3===0?'#bd274f':'#cc4965'} position={[(rand(i*7)-.5)*7,4+rand(i*13)*3,-70+rand(i*19)*140]}/>)}</>}
+        <OwnedLocks locks={locks} onSelect={setSelected}/>
+        <Navigation mode={mode} motion={motion} focus={focus} reset={reset} onTourEnd={()=>selectMode('walk')}/>
+      </Canvas>
+    </SceneBoundary>
+    <header className="absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/65 to-transparent p-3 sm:p-5 pointer-events-none">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button className={pill+' pointer-events-auto flex items-center gap-2'} onClick={()=>router.push(route(''))}><ArrowLeft size={15}/>{tr('Accueil','Home')}</button>
+        <div className="text-center"><div className="text-[10px] uppercase tracking-[.24em] text-amber-100">LoveLockParis</div><h1 className="font-serif text-lg sm:text-2xl">Pont des Arts · 3D</h1></div>
+        <button className="pointer-events-auto rounded-full bg-[#9f2346] px-4 py-2 text-xs font-semibold hover:bg-[#bb3157] flex items-center gap-2" onClick={()=>router.push(route('/purchase'))}><Heart size={15}/>{tr('Mon cadenas','Create a lock')}</button>
       </div>
-
-      {hoverInfo && (
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 pointer-events-none">
-          <div className="bg-gradient-to-r from-black/90 to-blue-900/90 text-white px-6 py-3 rounded-xl backdrop-blur-md shadow-2xl border border-white/20 animate-in fade-in zoom-in duration-200">
-            <div className="flex items-center gap-2">
-              <Lock size={18} className="text-[#dc2626]" />
-              <span className="font-bold text-lg">{hoverInfo}</span>
-            </div>
-            <div className="text-sm text-slate-300 mt-2 flex items-center gap-2">
-              <Eye size={14} /> Click to view the story
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className={`absolute top-4 right-4 z-50 bg-black/80 backdrop-blur-md rounded-xl p-4 border border-white/20 ${
-        isMobile ? 'min-w-[140px]' : 'min-w-[180px]'
-      }`}>
-        <div className="text-white text-center">
-          <div className={`${isMobile ? 'text-xl' : 'text-2xl'} font-bold text-[#fbbf24] mb-2`}>
-            {currentLocks.toLocaleString()}
-            <span className={`${isMobile ? 'text-sm' : 'text-lg'} text-slate-300 ml-2`}>/ {totalGoal.toLocaleString()}</span>
-          </div>
-          
-          <div className="w-full bg-slate-700 rounded-full h-2.5 mb-3">
-            <div 
-              className="bg-gradient-to-r from-[#dc2626] to-[#fbbf24] h-2.5 rounded-full"
-              style={{ width: `${progressPercentage}%` }}
-            ></div>
-          </div>
-          
-          <div className={`${isMobile ? 'text-xs' : 'text-sm'} text-slate-300 mb-4`}>
-            Love Locks • Pont des Arts
-          </div>
-          
-          <div className={`grid ${isMobile ? 'grid-cols-1 gap-1' : 'grid-cols-2 gap-2'}`}>
-            <div className="flex items-center gap-2">
-              <div className="w-3 h-3 rounded-full bg-[#94a3b8]"></div>
-              <span className="text-xs text-white">Iron</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="w-3 h-3 rounded-full bg-[#fbbf24]"></div>
-              <span className="text-xs text-white">Gold</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="w-3 h-3 rounded-full bg-[#60a5fa]"></div>
-              <span className="text-xs text-white">Diamond</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="w-3 h-3 rounded-full bg-[#dc2626]"></div>
-              <span className="text-xs text-white">Ruby</span>
-            </div>
-          </div>
-        </div>
+      <div className="mt-3 flex flex-wrap justify-center gap-2 pointer-events-auto">
+        {([['walk',tr('Promenade','Walk')],['overview',tr('Vue aérienne','Overview')],['tour',tr('Visite guidée','Guided tour')]] as const).map(([m,label])=><button key={m} aria-pressed={mode===m} className={pill+(mode===m?' border-amber-300 text-amber-100':'')} onClick={()=>selectMode(m)}>{label}</button>)}
+        <button className={pill} aria-label={tr('Réinitialiser la caméra','Reset camera')} onClick={()=>selectMode(mode)}><RotateCcw size={14}/></button>
       </div>
-
-      {showMobileControls && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-50 bg-black/80 backdrop-blur-md text-white px-6 py-4 rounded-xl border border-white/20 animate-in fade-in">
-          <div className="flex items-center gap-3">
-            <Smartphone className="h-6 w-6 text-[#fbbf24]" />
-            <div>
-              <div className="font-bold">Mobile Navigation</div>
-              <div className="text-sm text-slate-300">• Swipe to move on bridge</div>
-              <div className="text-sm text-slate-300">• Pinch to zoom in/out</div>
-              <div className="text-sm text-slate-300">• Tap locks and balloons to view stories</div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {!isMobile && navigationMode === 'flyover' && (
-        <div className="absolute top-20 left-4 z-50 bg-black/80 backdrop-blur-md text-white px-6 py-4 rounded-xl border border-white/20 animate-in fade-in">
-          <div className="flex items-center gap-3">
-            <Move className="h-6 w-6 text-[#fbbf24]" />
-            <div>
-              <div className="font-bold">Bridge Tour Active</div>
-              <div className="text-sm text-slate-300">• WASD/Arrows: Move around</div>
-              <div className="text-sm text-slate-300">• Q/E: Move up/down</div>
-              <div className="text-sm text-slate-300">• Right-click + drag: Look around</div>
-              <div className="text-sm text-slate-300">• Scroll: Zoom in/out</div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="w-full h-full">
-        {mounted ? (
-          <Canvas 
-            shadows 
-            camera={{ position: [0, 5, 15], fov: isMobile ? 75 : 65 }}
-            style={{ touchAction: 'none' }}
-            onCreated={({ gl, camera }) => {
-              gl.domElement.style.touchAction = 'none';
-              (window as any).cameraRef = camera;
-            }}
-          >
-            <SceneLighting />
-            
-            <ParisBridge />
-            <ParisianLamps />
-            <EiffelTower />
-            <LoveLocks onHover={setHoverInfo} />
-            <HeartBalloons />
-            
-            {isMobile ? <MobileNavigationControls /> : <DesktopNavigationControls />}
-            
-            {!isMobile && (
-              <OrbitControls 
-                enablePan={true}
-                panSpeed={1.2}
-                screenSpacePanning={true}
-                minDistance={2}
-                maxDistance={40}
-                maxPolarAngle={Math.PI / 1.8}
-                enableDamping={true}
-                dampingFactor={0.05}
-                rotateSpeed={0.7}
-                minAzimuthAngle={-Math.PI / 4}
-                maxAzimuthAngle={Math.PI / 4}
-              />
-            )}
-          </Canvas>
-        ) : (
-          <div className="flex h-full items-center justify-center">
-            <div className="text-white text-center">
-              <Loader2 className="h-16 w-16 animate-spin mx-auto mb-4 text-[#fbbf24]" />
-              <div className="text-2xl font-bold mb-2">Pont des Arts</div>
-              <div className="text-sm text-slate-400">
-                Loading {currentLocks.toLocaleString()} love locks...
-              </div>
-            </div>
-          </div>
-        )}
+      <form className="mt-3 mx-auto flex max-w-[300px] gap-1 pointer-events-auto" onSubmit={jump}>
+        <input className="min-w-0 flex-1 rounded-full bg-black/70 border border-white/20 px-3 py-2 text-xs text-white placeholder:text-white/55" value={query} onChange={e=>setQuery(e.target.value)} aria-label={tr('Numéro de cadenas','Lock number')} placeholder={tr('Rechercher un numéro','Find a lock number')}/>
+        <button className={pill} aria-label={tr('Rechercher','Search')}><Search size={15}/></button>
+      </form>
+      {searchError&&<p className="mx-auto mt-1 max-w-xs text-center text-xs bg-black/75 rounded p-1">{searchError}</p>}
+    </header>
+    <aside className="absolute right-3 top-[170px] sm:top-[180px] z-10 max-w-[160px] rounded-xl bg-black/70 p-3 text-[11px] border border-white/15">
+      <div className="font-semibold">{tr('Collection limitée','Limited collection')}</div>
+      <div className="text-lg font-serif text-amber-100">1 000 000</div>
+      <div className="mt-1 text-white/75">{status==='loading'?tr('Chargement…','Loading…'):status==='error'?tr('Inventaire indisponible','Inventory unavailable'):tr('Cadenas achetés affichés : ','Purchased locks displayed: ')+locks.length}</div>
+      {limited&&<div className="mt-1 text-white/65">{tr('Recherchez un autre numéro.','Search for more numbers.')}</div>}
+      <label className="flex gap-2 items-center mt-2"><input type="checkbox" checked={demo} onChange={e=>setDemo(e.target.checked)}/>{tr('Décor virtuel','Virtual scenery')}</label>
+    </aside>
+    {mode==='walk'&&<div className="absolute left-3 bottom-20 sm:bottom-16 z-20 grid grid-cols-3 gap-1 touch-none" aria-label={tr('Déplacements','Movement')}>
+      <span/><button className={pill} aria-label={tr('Avancer','Forward')} {...control(0,-1)}><ArrowUp size={18}/></button><span/>
+      <button className={pill} aria-label={tr('Gauche','Left')} {...control(-1,0)}><ChevronLeft size={18}/></button>
+      <button className={pill} aria-label={tr('Reculer','Back')} {...control(0,1)}><ArrowDown size={18}/></button>
+      <button className={pill} aria-label={tr('Droite','Right')} {...control(1,0)}><ChevronRight size={18}/></button>
+    </div>}
+    <div className="absolute bottom-3 inset-x-3 z-20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div className="max-w-xl rounded-lg bg-black/75 px-3 py-2 text-[10px] sm:text-xs text-white/80">
+        <div>{tr('Glissez pour regarder · Pincez pour zoomer · Touchez un cadenas acheté','Drag to look · Pinch to zoom · Tap a purchased lock')}</div>
+        {demo&&<div className="mt-1 text-amber-100">{tr('Cadenas et ballons décoratifs : illustration, non vendus.','Decorative locks and balloons: illustrative, not sold.')}</div>}
       </div>
-
-      <div className={`absolute ${isMobile ? 'bottom-4 left-4 right-4' : 'bottom-8 left-1/2 -translate-x-1/2'} z-50`}>
-        <div className="bg-black/80 backdrop-blur-md text-white px-6 py-3 rounded-full border border-white/20 shadow-xl">
-          <div className={`flex ${isMobile ? 'flex-col gap-2' : 'items-center gap-4'}`}>
-            <div className="flex items-center gap-2">
-              <Lock size={16} className="text-[#fbbf24]" />
-              <span className="font-bold">{currentLocks.toLocaleString()}</span>
-              <span className="text-slate-300">love locks</span>
-            </div>
-            {!isMobile && <div className="h-4 w-px bg-white/30"></div>}
-            <div className={`flex items-center gap-2 text-slate-300 ${isMobile ? 'text-sm' : ''}`}>
-              <Move size={14} />
-              <span>
-                {isMobile ? 'Swipe to explore • Pinch to zoom' : 
-                 navigationMode === 'flyover' ? 'WASD/Arrows to move • Q/E up/down • Right-click drag' :
-                 'Click locks & balloons for stories • Right-click drag to look'}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="absolute bottom-4 right-4 z-50 text-white/60 text-xs">
-        <div className="flex items-center gap-2">
-          <span>Click any lock or balloon for love stories</span>
-        </div>
-      </div>
+      <button className={pill+' flex items-center justify-center gap-2'} onClick={()=>router.push(route('/ar-view'))}><Smartphone size={15}/>{tr('Réalité augmentée','AR view')}</button>
     </div>
-  );
+    {selected&&<section role="dialog" aria-label={tr('Détails du cadenas','Lock details')} className="absolute z-30 inset-x-3 bottom-3 sm:bottom-16 sm:left-auto sm:right-5 sm:w-80 rounded-2xl bg-[#181a18] border border-white/15 shadow-xl p-5">
+      <button className="absolute right-3 top-3 p-2 text-white/70" aria-label={tr('Fermer','Close')} onClick={()=>setSelected(null)}><X size={18}/></button>
+      <Lock size={24} color="#d5a243"/><p className="mt-2 text-xs text-amber-100">{tr('Cadenas acheté','Purchased lock')}</p>
+      <h2 className="text-2xl font-serif mt-1">#{selected.id}</h2>
+      <p className="mt-2 text-sm text-white/75">{selected.skin} · {selected.zone==='Sky_Balloon'?tr('Ballon','Balloon'):selected.zone==='Premium_Eiffel'?tr('Vue Tour Eiffel','Eiffel view'):tr('Classique','Standard')}</p>
+      <p className="mt-3 whitespace-pre-wrap break-words max-h-32 overflow-auto text-sm">{selected.story||tr('Souvenir privé ou non renseigné.','Private or unpublished memory.')}</p>
+      <button className={pill+' mt-4'} onClick={()=>router.push(route('/marketplace'))}>{tr('Marketplace','Marketplace')}</button>
+    </section>}
+  </main>;
 }
