@@ -3,49 +3,29 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Canvas, useFrame, useThree, ThreeEvent } from '@react-three/fiber';
-import { OrbitControls, Sky, Float, RoundedBox, Html, Environment, Lightformer } from '@react-three/drei';
+import { OrbitControls, Sky, Float, RoundedBox, Html, Environment, Lightformer, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { ArrowLeft, Heart, Move, Lock, X, Search, Smartphone, RotateCcw, ArrowUp, ArrowDown, ChevronLeft, ChevronRight } from 'lucide-react';
 
 type PublicLock = { id: number; zone: string; skin: string; status: string; story: string | null };
-type Mode = 'photo' | 'walk' | 'overview' | 'tour';
+type Mode = 'walk' | 'overview' | 'tour';
 import { ZONE_PRICES, SKIN_PRICES, type Zone, type Skin } from '@/lib/pricing';
 const SKINS: Skin[] = ['Iron','Gold','Diamond','Ruby'];
 const ZONES: Zone[] = ['Standard','Premium_Eiffel','Sky_Balloon'];
 const skinImage = (skin:string) => '/images/skin-'+(SKINS.includes(skin as Skin)?skin.toLowerCase():'iron')+'.png';
-const PHOTOS = [
- {src:'https://upload.wikimedia.org/wikipedia/commons/thumb/6/68/Institut_France.jpg/1280px-Institut_France.jpg',source:'https://commons.wikimedia.org/wiki/File:Institut_France.jpg',author:'Benh LIEU SONG',title:'Institut de France',license:'https://creativecommons.org/licenses/by-sa/3.0/'},
- {src:'https://upload.wikimedia.org/wikipedia/commons/thumb/9/97/Pont_des_Arts%2C_Paris.jpg/1280px-Pont_des_Arts%2C_Paris.jpg',source:'https://commons.wikimedia.org/wiki/File:Pont_des_Arts,_Paris.jpg',author:'Benh LIEU SONG',title:'Pont des Arts · Seine',license:'https://creativecommons.org/licenses/by-sa/3.0/'},
- {src:'https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/Pont_des_Arts_and_Institut_de_France%2C_France.jpg/768px-Pont_des_Arts_and_Institut_de_France%2C_France.jpg',source:'https://commons.wikimedia.org/wiki/File:Pont_des_Arts_and_Institut_de_France,_France.jpg',author:'Melissa Guadalupe Huertas',title:'Pont des Arts · 2022',license:'https://creativecommons.org/licenses/by-sa/4.0/'}
-];
+// A licensed, calibrated GLB/glTF scene is required for the photorealistic mode.
+// The asset must use the local bridge coordinate system described in docs/bridge-scan.md.
+const SCAN_URL = process.env.NEXT_PUBLIC_BRIDGE_SCAN_URL || '';
+const SCAN_CREDIT = process.env.NEXT_PUBLIC_BRIDGE_SCAN_CREDIT || '';
+const SCAN_SOURCE = process.env.NEXT_PUBLIC_BRIDGE_SCAN_SOURCE || '';
+const HAS_SCAN = Boolean(SCAN_URL && SCAN_CREDIT && SCAN_SOURCE);
+function SurveyedBridge({url}:{url:string}){
+  const {scene} = useGLTF(url);
+  const model = useMemo(()=>scene.clone(true),[scene]);
+  return <primitive object={model}/>;
+}
 function StudioLights(){
  return <Environment resolution={128} frames={1}><Lightformer intensity={3} color="#fff5dd" position={[0,4,3]} scale={[8,4,1]}/><Lightformer intensity={2} color="#d6e8ff" position={[-4,1,0]} rotation={[0,Math.PI/2,0]} scale={[4,5,1]}/><Lightformer intensity={1} color="#ffcf9b" position={[3,0,-4]} rotation={[0,Math.PI,0]} scale={[5,3,1]}/></Environment>;
-}
-function PhotoExperience({fr,onProduct,onLock,locks}:{fr:boolean;onProduct:(zone:Zone,skin:Skin)=>void;onLock:(l:PublicLock)=>void;locks:PublicLock[]}){
- const [view,setView]=useState(0),[failed,setFailed]=useState(false);
- const p=PHOTOS[view];
- const labels=fr?['Classique','Vue Tour Eiffel','Ballon dans le ciel']:['Classic','Eiffel Tower view','Sky balloon'];
- return <div className="absolute inset-0 overflow-hidden bg-[#151918]">
-   <img key={p.src} src={p.src} onError={()=>setFailed(true)} alt={p.title} className="absolute inset-0 h-full w-full object-cover object-center" style={{display:failed?'none':'block'}}/>
-   {failed&&<div className="absolute inset-0 flex items-center justify-center text-center text-white/80 px-8">{fr?'Photographie temporairement indisponible. La promenade 3D reste accessible.':'Photograph temporarily unavailable. The 3D walk is still available.'}</div>}
-   <div className="absolute inset-x-0 top-[170px] bottom-[180px]">
-    <Canvas camera={{position:[0,0,7],fov:42}} gl={{alpha:true,antialias:true}} dpr={[1,1.5]} onCreated={({gl})=>{gl.setClearColor(0x000000,0);gl.toneMapping=THREE.ACESFilmicToneMapping;}}>
-     <ambientLight intensity={1.3}/><directionalLight position={[-3,4,5]} intensity={2.4}/><StudioLights/>
-     {SKINS.map((skin,i)=><Float key={skin} speed={1.2} rotationIntensity={.22} floatIntensity={.12}>
-       <group position={[(i-1.5)*.92,-.25,0]} rotation={[.08,(i-1.5)*.13,0]} onClick={e=>{e.stopPropagation();onProduct('Standard',skin);}}>
-        <LockShape color={MATERIALS[skin]} skin={skin} scale={2.2}/>
-        <Html center position={[0,-.57,0]}><button className="rounded-full border border-white/40 bg-black/85 px-2 py-1 text-[10px] text-white whitespace-nowrap" onClick={()=>onProduct('Standard',skin)}>{skin}</button></Html>
-       </group>
-     </Float>)}
-    </Canvas>
-   </div>
-   <div className="absolute bottom-[70px] sm:bottom-[80px] inset-x-3 z-10 mx-auto flex max-w-3xl flex-col gap-2">
-    <div className="flex justify-center gap-2">{PHOTOS.map((photo,i)=><button key={photo.title} aria-pressed={i===view} onClick={()=>{setFailed(false);setView(i);}} className={'rounded-full border px-3 py-1.5 text-[10px] text-white bg-black/80 '+(i===view?'border-amber-300':'border-white/30')}>{i+1} · {photo.title}</button>)}</div>
-    <div className="grid grid-cols-3 gap-2">{ZONES.map((zone,i)=><button key={zone} onClick={()=>onProduct(zone,'Iron')} className="min-w-0 rounded-xl bg-[#171717]/90 border border-white/20 p-2 text-white text-left hover:border-amber-300"><span className="block text-[10px] sm:text-xs font-medium">{labels[i]}</span><span className="text-amber-100 text-xs sm:text-sm">{fr?'Dès':'From'} ${ZONE_PRICES[zone].toFixed(2)}</span></button>)}</div>
-    {locks.length>0&&<div className="flex gap-2 overflow-x-auto">{locks.slice(0,12).map(l=><button key={l.id} onClick={()=>onLock(l)} className="flex shrink-0 items-center gap-1 rounded-lg bg-black/80 border border-white/20 px-2 py-1 text-xs"><img src={skinImage(l.skin)} alt="" className="h-7 w-7 rounded object-contain bg-white"/>#{l.id}</button>)}</div>}
-    <p className="rounded bg-black/75 px-2 py-1 text-[10px] text-white/85 text-center">{fr?'Vue photographique historique · aperçu 3D, emplacement illustratif.':'Historic photograph · 3D preview, illustrative placement.'} <a className="underline" href={p.source} target="_blank" rel="noreferrer">{p.author}</a> · <a className="underline" href={p.license} target="_blank" rel="noreferrer">CC BY-SA</a></p>
-   </div>
- </div>;
 }
 type Motion = { x: number; z: number };
 const HALF = 77.5;
@@ -369,7 +349,7 @@ export default function BridgePage(){
   const [limited,setLimited]=useState(false);
   const [selected,setSelected]=useState<PublicLock|null>(null);
   const [focus,setFocus]=useState<PublicLock|null>(null);
-  const [mode,setMode]=useState<Mode>('photo');
+  const [mode,setMode]=useState<Mode>('walk');
   const [product,setProduct]=useState<{zone:Zone;skin:Skin}|null>(null);
   const openProduct=(zone:Zone,skin:Skin)=>{setSelected(null);setProduct({zone,skin});};
   const openLock=(lock:PublicLock)=>{setProduct(null);setSelected(lock);};
@@ -414,7 +394,7 @@ export default function BridgePage(){
   const pill='rounded-full border border-white/15 bg-[#171817]/90 px-3 py-2 text-xs font-medium text-white hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300';
   const fallback=<div className="flex h-full items-center justify-center bg-[#22241f] p-8 text-center text-white"><div><p className="text-lg">{tr('La 3D est indisponible sur cet appareil.','3D is unavailable on this device.')}</p><button className={pill+' mt-4'} onClick={()=>router.push(route('/purchase'))}>{tr('Créer un cadenas','Create a lock')}</button></div></div>;
   return <main className="relative h-[100dvh] min-h-[480px] w-full overflow-hidden bg-[#262a27] text-white">
-    {mode==='photo'?<SceneBoundary fallback={fallback}><PhotoExperience fr={fr} onProduct={openProduct} onLock={openLock} locks={locks}/></SceneBoundary>:<SceneBoundary fallback={fallback}>
+    <SceneBoundary fallback={fallback}>
       <Canvas shadows={!mobile} dpr={[1,mobile?1.25:1.6]} camera={{position:[0,2.25,67],fov:mobile?64:58,near:.08,far:1000}} gl={{antialias:true,powerPreference:'high-performance'}} style={{touchAction:'none'}} fallback={fallback}
         onCreated={({gl})=>{gl.toneMapping=THREE.ACESFilmicToneMapping;gl.toneMappingExposure=1.12;gl.outputColorSpace=THREE.SRGBColorSpace;}}>
         <color attach="background" args={['#cabaaa']}/>
@@ -423,21 +403,22 @@ export default function BridgePage(){
         <hemisphereLight args={['#e5e6e4','#7c6853',1.6]}/>
         <directionalLight position={[-65,43,25]} color="#ffcf98" intensity={2.5} castShadow={!mobile} shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-camera-left={-45} shadow-camera-right={45} shadow-camera-top={85} shadow-camera-bottom={-85} shadow-bias={-.0002}/>
         <directionalLight position={[40,22,-70]} intensity={.5} color="#b5cbdc"/>
-        <StudioLights/><River/><City/><Eiffel/><BridgeStructure/><Lamps/>
+        <StudioLights/>
+        {HAS_SCAN ? <React.Suspense fallback={<Html center><div className="rounded-lg bg-black/85 p-4 text-center text-sm text-white">{tr('Chargement du modèle 3D…','Loading the 3D model…')}</div></Html>}><SurveyedBridge url={SCAN_URL}/></React.Suspense> : <><River/><City/><Eiffel/><BridgeStructure/><Lamps/></>}
         {demo&&<><DecorativeLocks/>{Array.from({length:16},(_,i)=><Balloon key={i} color={i%3===0?'#bd274f':'#cc4965'} position={[(rand(i*7)-.5)*7,4+rand(i*13)*3,-70+rand(i*19)*140]}/>)}</>}
         <OwnedLocks locks={locks} onSelect={openLock}/>
         {ZONES.map((zone,i)=><group key={zone} position={[i===1?-4.5:4.5,i===2?3.7:1.6,56-i*5]}><Html center distanceFactor={8}><button className="whitespace-nowrap rounded-full bg-[#941f44] px-3 py-2 text-xs text-white border border-white/40" onClick={()=>openProduct(zone,'Iron')}>{zone==='Standard'?'Classic':zone==='Premium_Eiffel'?'Eiffel':'Balloon'} · ${ZONE_PRICES[zone]}</button></Html></group>)}
         <Navigation mode={mode} motion={motion} focus={focus} reset={reset} onTourEnd={()=>selectMode('walk')}/>
       </Canvas>
-    </SceneBoundary>}
+    </SceneBoundary>
     <header className="absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/65 to-transparent p-3 sm:p-5 pointer-events-none">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button className={pill+' pointer-events-auto flex items-center gap-2'} onClick={()=>router.push(route(''))}><ArrowLeft size={15}/>{tr('Accueil','Home')}</button>
-        <div className="text-center"><div className="text-[10px] uppercase tracking-[.24em] text-amber-100">LoveLockParis</div><h1 className="font-serif text-lg sm:text-2xl">Pont des Arts · 3D</h1></div>
+        <div className="text-center"><div className="text-[10px] uppercase tracking-[.24em] text-amber-100">LoveLockParis</div><h1 className="font-serif text-lg sm:text-2xl">Pont des Arts · 3D</h1><div className="text-[10px] text-white/75">{HAS_SCAN?tr('Modèle 3D texturé','Textured 3D model'):tr('Maquette 3D de développement','Development 3D model')}</div></div>
         <button className="pointer-events-auto rounded-full bg-[#9f2346] px-4 py-2 text-xs font-semibold hover:bg-[#bb3157] flex items-center gap-2" onClick={()=>router.push(route('/purchase'))}><Heart size={15}/>{tr('Mon cadenas','Create a lock')}</button>
       </div>
       <div className="mt-3 flex flex-wrap justify-center gap-2 pointer-events-auto">
-        {([['photo',tr('Vue réelle','Real view')],['walk',tr('Promenade 3D','3D walk')],['overview',tr('Vue aérienne','Overview')],['tour',tr('Visite guidée','Guided tour')]] as const).map(([m,label])=><button key={m} aria-pressed={mode===m} className={pill+(mode===m?' border-amber-300 text-amber-100':'')} onClick={()=>selectMode(m)}>{label}</button>)}
+        {([['walk',tr('Promenade 3D','3D walk')],['overview',tr('Vue aérienne','Overview')],['tour',tr('Visite guidée','Guided tour')]] as const).map(([m,label])=><button key={m} aria-pressed={mode===m} className={pill+(mode===m?' border-amber-300 text-amber-100':'')} onClick={()=>selectMode(m)}>{label}</button>)}
         <button className={pill} aria-label={tr('Réinitialiser la caméra','Reset camera')} onClick={()=>selectMode(mode)}><RotateCcw size={14}/></button>
       </div>
       <form className="mt-3 mx-auto flex max-w-[300px] gap-1 pointer-events-auto" onSubmit={jump}>
@@ -446,13 +427,13 @@ export default function BridgePage(){
       </form>
       {searchError&&<p className="mx-auto mt-1 max-w-xs text-center text-xs bg-black/75 rounded p-1">{searchError}</p>}
     </header>
-    {mode!=='photo'&&<aside className="absolute right-3 top-[170px] sm:top-[180px] z-10 max-w-[160px] rounded-xl bg-black/70 p-3 text-[11px] border border-white/15">
+    <aside className="absolute right-3 top-[170px] sm:top-[180px] z-10 max-w-[160px] rounded-xl bg-black/70 p-3 text-[11px] border border-white/15">
       <div className="font-semibold">{tr('Collection limitée','Limited collection')}</div>
       <div className="text-lg font-serif text-amber-100">1 000 000</div>
       <div className="mt-1 text-white/75">{status==='loading'?tr('Chargement…','Loading…'):status==='error'?tr('Inventaire indisponible','Inventory unavailable'):tr('Cadenas achetés affichés : ','Purchased locks displayed: ')+locks.length}</div>
       {limited&&<div className="mt-1 text-white/65">{tr('Recherchez un autre numéro.','Search for more numbers.')}</div>}
       <label className="flex gap-2 items-center mt-2"><input type="checkbox" checked={demo} onChange={e=>setDemo(e.target.checked)}/>{tr('Décor virtuel','Virtual scenery')}</label>
-    </aside>}
+    </aside>
     {mode==='walk'&&<div className="absolute left-3 bottom-20 sm:bottom-16 z-20 grid grid-cols-3 gap-1 touch-none" aria-label={tr('Déplacements','Movement')}>
       <span/><button className={pill} aria-label={tr('Avancer','Forward')} {...control(0,-1)}><ArrowUp size={18}/></button><span/>
       <button className={pill} aria-label={tr('Gauche','Left')} {...control(-1,0)}><ChevronLeft size={18}/></button>
@@ -461,8 +442,8 @@ export default function BridgePage(){
     </div>}
     <div className="absolute bottom-3 inset-x-3 z-20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
       <div className="max-w-xl rounded-lg bg-black/75 px-3 py-2 text-[10px] sm:text-xs text-white/80">
-        <div>{mode==='photo'?tr('Choisissez un modèle ou explorez le pont en 3D.','Choose a design or explore the 3D bridge.'):tr('Glissez pour regarder · Pincez pour zoomer · Touchez un cadenas acheté','Drag to look · Pinch to zoom · Tap a purchased lock')}</div>
-        {demo&&mode!=='photo'&&<div className="mt-1 text-amber-100">{tr('Cadenas et ballons décoratifs : illustration, non vendus.','Decorative locks and balloons: illustrative, not sold.')}</div>}
+        <div>{tr('Glissez pour regarder · Pincez pour zoomer · Touchez un cadenas','Drag to look · Pinch to zoom · Tap a lock')}</div>{HAS_SCAN&&<a href={SCAN_SOURCE} target="_blank" rel="noreferrer" className="underline text-white/85">{SCAN_CREDIT}</a>}
+        {demo&&<div className="mt-1 text-amber-100">{tr('Cadenas et ballons décoratifs : illustration, non vendus.','Decorative locks and balloons: illustrative, not sold.')}</div>}
       </div>
       <button className={pill+' flex items-center justify-center gap-2'} onClick={()=>router.push(route('/ar-view'))}><Smartphone size={15}/>{tr('Réalité augmentée','AR view')}</button>
     </div>
