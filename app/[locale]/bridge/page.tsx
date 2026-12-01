@@ -160,6 +160,8 @@ function City(){
     for(const side of [-1,1]){
       for(let i=0;i<22;i++){
         const x=(i-10.5)*14.2,z=side*(103+rand(i*7+side)*8),h=14+rand(i*13+side)*8;
+        if(side===-1&&Math.abs(x)<88)continue;
+        if(side===1)continue;
         box(facade,x,h/2,z,13,h,13,['#d0bfa6','#c6b396','#d7c7ae'][i%3]);
         box(roof,x,h+.9,z,13.3,1.8,13.3);
         for(let level=0;level<Math.floor(h/3);level++){
@@ -177,14 +179,10 @@ function City(){
     <BoxBatch color="#d0bfa6" data={batches.facade}/>
     <BoxBatch color="#5e6463" data={batches.roof}/>
     <BoxBatch color="#465258" data={batches.windows}/>
-    {/* Stylised Institut de France, not a surveyed architectural model. */}
-    <group position={[0,0,-104]}>
-      <mesh position={[0,8,0]}><boxGeometry args={[32,16,15]}/><meshStandardMaterial color="#d5c4a6"/></mesh>
-      <mesh position={[0,17,0]}><cylinderGeometry args={[8.2,8.2,5,32]}/><meshStandardMaterial color="#b9a88f"/></mesh>
-      <mesh position={[0,19.5,0]}><sphereGeometry args={[8.2,32,20,0,Math.PI*2,0,Math.PI/2]}/><meshStandardMaterial color="#575d62" roughness={.58}/></mesh>
-      <mesh position={[0,29,0]}><cylinderGeometry args={[.5,1.4,2.5,16]}/><meshStandardMaterial color="#b9a88f"/></mesh>
-      {[-12,-8,-4,0,4,8,12].map(x=><mesh key={x} position={[x,7,8]}><cylinderGeometry args={[.65,.76,12,12]}/><meshStandardMaterial color="#e0d1b8"/></mesh>)}
-    </group>
+    <React.Suspense fallback={null}>
+      <Landmark name="paris-institut-de-france-near" position={[0,0,-135]} rotation={Math.PI+.29}/>
+      <Landmark name="paris-louvre-near" position={[-25,0,315]} rotation={Math.PI+.29}/>
+    </React.Suspense>
     {/* Riverside trees and Parisian street lamps. */}
     {[-1,1].flatMap(side=>Array.from({length:18},(_,i)=><group key={side+':'+i} position={[(i-8.5)*17,0,side*90]}>
       <mesh position={[0,2.3,0]}><cylinderGeometry args={[.13,.27,4.6,7]}/><meshStandardMaterial color="#62513d"/></mesh>
@@ -203,25 +201,13 @@ function Lamps(){
   </group>))}</group>;
 }
 
+function Landmark({name,position,rotation=0,scale=1}:{name:string;position:[number,number,number];rotation?:number;scale?:number}){
+  const {scene}=useGLTF('/models/'+name+'.glb');
+  const model=useMemo(()=>scene.clone(true),[scene]);
+  return <group position={position} rotation={[0,rotation,0]} scale={scale}><primitive object={model}/></group>;
+}
 function Eiffel(){
-  // Landmark silhouette in the distance, not a survey-accurate city model.
-  const bars=useMemo(()=>{
-    const rows:any[]=[];
-    const add=(a:THREE.Vector3,b:THREE.Vector3,w:number)=>{const t=beam(a,b);rows.push({...t,scale:new THREE.Vector3(w,t.length,w)});};
-    const sections=[{y:0,r:25},{y:32,r:15},{y:58,r:8},{y:100,r:3},{y:132,r:1.2}];
-    for(let s=0;s<sections.length-1;s++){
-      const a=sections[s],b=sections[s+1];
-      const corner=(v:{y:number;r:number},i:number)=>new THREE.Vector3((i===0||i===3?-1:1)*v.r,v.y,(i<2?-1:1)*v.r);
-      for(let i=0;i<4;i++){
-        add(corner(a,i),corner(b,i),s===0?1.2:.5);
-        add(corner(a,i),corner(b,(i+1)%4),.32);
-        add(corner(b,i),corner(b,(i+1)%4),.65);
-      }
-    }
-    add(new THREE.Vector3(0,132,0),new THREE.Vector3(0,146,0),.6);
-    return rows;
-  },[]);
-  return <group position={[-420,-.2,18]} scale={1.55}><BoxBatch color="#645747" data={bars} metal/></group>;
+  return <React.Suspense fallback={null}><Landmark name="paris-tour-eiffel-far" position={[-660,0,70]} scale={.65}/></React.Suspense>;
 }
 
 function LockShape({color,scale=1,skin}:{color:string;scale?:number;skin?:string}){
@@ -442,7 +428,7 @@ export default function BridgePage(){
     </div>}
     <div className="absolute bottom-3 inset-x-3 z-20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
       <div className="max-w-xl rounded-lg bg-black/75 px-3 py-2 text-[10px] sm:text-xs text-white/80">
-        <div>{tr('Glissez pour regarder · Pincez pour zoomer · Touchez un cadenas','Drag to look · Pinch to zoom · Tap a lock')}</div>{HAS_SCAN&&<a href={SCAN_SOURCE} target="_blank" rel="noreferrer" className="underline text-white/85">{SCAN_CREDIT}</a>}
+        <div>{tr('Glissez pour regarder · Pincez pour zoomer · Touchez un cadenas','Drag to look · Pinch to zoom · Tap a lock')}</div>{HAS_SCAN?<a href={SCAN_SOURCE} target="_blank" rel="noreferrer" className="underline text-white/85">{SCAN_CREDIT}</a>:<span className="block text-white/75">Modèles : <a href="https://github.com/codriver-io/codriver-3d-assets" target="_blank" rel="noreferrer" className="underline">Codriver</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer" className="underline">CC BY 4.0</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">© OpenStreetMap</a></span>}
         {demo&&<div className="mt-1 text-amber-100">{tr('Cadenas et ballons décoratifs : illustration, non vendus.','Decorative locks and balloons: illustrative, not sold.')}</div>}
       </div>
       <button className={pill+' flex items-center justify-center gap-2'} onClick={()=>router.push(route('/ar-view'))}><Smartphone size={15}/>{tr('Réalité augmentée','AR view')}</button>
