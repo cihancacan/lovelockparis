@@ -235,7 +235,7 @@ function DecorativeLocks(){
   return <group><BoxBatch color="#aa9062" data={items} metal/></group>;
 }
 
-function Balloon({color,position,onClick}:{color:string;position:[number,number,number];onClick?:()=>void}){
+function Balloon({color,position,onClick,skin='Gold'}:{color:string;position:[number,number,number];onClick?:()=>void;skin?:string}){
   const heart=useMemo(()=>{
     const s=new THREE.Shape();s.moveTo(0,-.38);s.bezierCurveTo(-.95,.21,-.5,.78,0,.39);s.bezierCurveTo(.5,.78,.95,.21,0,-.38);
     const g=new THREE.ExtrudeGeometry(s,{depth:.16,bevelEnabled:true,bevelSize:.1,bevelThickness:.1,bevelSegments:3,curveSegments:14});g.center();return g;
@@ -245,7 +245,7 @@ function Balloon({color,position,onClick}:{color:string;position:[number,number,
     <group onClick={onClick?(e:ThreeEvent<MouseEvent>)=>{e.stopPropagation();onClick();}:undefined}>
       <mesh geometry={heart}><meshStandardMaterial color={color} metalness={.28} roughness={.22}/></mesh>
       <mesh position={[0,-.94,0]}><cylinderGeometry args={[.008,.008,1.18,5]}/><meshBasicMaterial color="#9b8879"/></mesh>
-      <group position={[0,-1.6,0]}><LockShape color="#d5a243" scale={1.4}/></group>
+      <group position={[0,-1.6,0]}><LockShape color={MATERIALS[skin]||MATERIALS.Iron} skin={skin} scale={1.4}/></group>
     </group>
   </Float></group>;
 }
@@ -254,7 +254,7 @@ function OwnedLocks({locks,onSelect}:{locks:PublicLock[];onSelect:(l:PublicLock)
   return <group>{locks.map(l=>{
     const p=pos(l);
     return l.zone==='Sky_Balloon'
-      ? <Balloon key={l.id} color="#ad1744" position={p} onClick={()=>onSelect(l)}/>
+      ? <Balloon key={l.id} color="#ad1744" position={p} skin={l.skin} onClick={()=>onSelect(l)}/>
       : <group key={l.id} position={p} rotation={[0,p[0]>0?-Math.PI/2:Math.PI/2,0]} onClick={e=>{e.stopPropagation();onSelect(l);}}>
         <LockShape color={MATERIALS[l.skin]||MATERIALS.Iron} skin={l.skin} scale={1.2}/>
       </group>;
@@ -287,7 +287,8 @@ function Navigation({mode,motion,focus,reset,onTourEnd}:{mode:Mode;motion:React.
   },[mode,reset,camera]);
   useEffect(()=>{
     if(!focus||!orbit.current)return;
-    const [x,y,z]=pos(focus);
+    const [x,anchorY,z]=pos(focus);
+    const y=focus.zone==='Sky_Balloon'?anchorY-1.6:anchorY;
     camera.position.set(clamp(x*.40,-3.4,3.4),Math.max(2.15,y+.3),clamp(z+3,-74,74));
     orbit.current.target.set(x,y,z);orbit.current.update();
   },[focus,camera]);
