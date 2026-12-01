@@ -1,0 +1,2 @@
+# Paris landmark models
+Original models © 2026 9570-6198 Québec inc. (Codriver), CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ . Geographic placement © OpenStreetMap contributors https://www.openstreetmap.org/copyright . Source https://github.com/codriver-io/codriver-3d-assets/tree/e9619339dd3d74d81cb87302e4692082e0c3dbff . Files are unmodified; placement and orientation in the host scene are approximate. These are modeled landmarks, not photogrammetry.
